@@ -1899,7 +1899,13 @@ impl<'a> Socket<'a> {
             // reason is TCP simultaneous open).
             (State::SynReceived, TcpControl::Rst) if self.listen_endpoint.port != 0 => {
                 tcp_trace!("received RST");
-                self.tuple = None;
+                // xrs: forget all of the connection, as `listen` does: the
+                // last ACK it kept measured the next connection's window
+                // until its SYN-ACK went out, and the window could span
+                // 2^31 (a panic in `process`, see `span`).
+                let endpoint = self.listen_endpoint;
+                self.reset();
+                self.listen_endpoint = endpoint;
                 self.set_state(State::Listen);
                 return None;
             }
