@@ -171,6 +171,14 @@ impl Slaac {
             return;
         }
 
+        // xrs: SLAAC makes a /64 address from the MAC (RFC 4862 5.5.3: a
+        // prefix whose length plus the 64-bit interface identifier is not
+        // 128 is ignored); a longer length panicked in `Ipv6Cidr::new`, and
+        // a multicast prefix in `check_ip_addrs` ("not unicast"), from one
+        // router advertisement of anyone on the link.
+        if prefix.prefix_len != 64 || prefix.prefix.is_multicast() {
+            return;
+        }
         let cidr = Ipv6Cidr::new(prefix.prefix, prefix.prefix_len);
 
         if prefix.valid_lifetime > Duration::ZERO {
