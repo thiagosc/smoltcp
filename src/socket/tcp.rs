@@ -1772,16 +1772,29 @@ impl<'a> Socket<'a> {
                 if segment_in_window {
                     let overlap_start = window_start.max(segment_start);
                     let overlap_end = window_end.min(segment_end);
-
-                    // the checks done above imply this.
-                    debug_assert!(overlap_start <= overlap_end);
-
-                    self.local_rx_last_seq = Some(repr.seq_number);
-
-                    (
-                        &repr.payload[overlap_start - segment_start..overlap_end - segment_start],
-                        overlap_start - window_start,
-                    )
+                    // xrs: sequence numbers exactly 2^31 apart compare both
+                    // ways, so the tests above may pass where the distances
+                    // below are negative (`SeqNumber`'s `Sub` panicked).
+                    let span = |a: TcpSeqNumber, b: TcpSeqNumber| {
+                        let d = a.0.wrapping_sub(b.0);
+                        (d >= 0).then_some(d as usize)
+                    };
+                    match (
+                        span(overlap_start, segment_start),
+                        span(overlap_end, segment_start),
+                        span(overlap_start, window_start),
+                    ) {
+                        (Some(from), Some(to), Some(offset))
+                            if from <= to && to <= repr.payload.len() =>
+                        {
+                            self.local_rx_last_seq = Some(repr.seq_number);
+                            (&repr.payload[from..to], offset)
+                        }
+                        _ => {
+                            net_debug!("segment at an ambiguous distance from the window: dropped");
+                            return None;
+                        }
+                    }
                 } else {
                     // Out-of-window RSTs are silently dropped, per RFC 9293
                     // (3.10.7.4) and RFC 5961 (3.2): no reply is sent, and the
